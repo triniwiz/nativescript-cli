@@ -263,12 +263,12 @@ fn write_metadata_filters(job: &Job) -> Result<()> {
 pub fn prepare_native(ctx: &Ctx, job: &Job) -> Result<(bool, Changes)> {
     let dir = job.project.dir.clone();
     let args = job.hook_args();
-    ctx.hooked("prepareNativeApp", &dir, args.clone(), || {
+    ctx.hooked("prepareNativeApp", Some(&dir), args.clone(), || {
         if !job.skip_native {
             ios::project::ensure_tv_resources(job)?;
         }
         let (changes, mut info) =
-            ctx.hooked("checkForChanges", &dir, args, || changes::check(job))?;
+            ctx.hooked("checkForChanges", Some(&dir), args, || changes::check(job))?;
         if job.skip_native {
             info.save(job)?;
             return Ok((changes.any(), changes));
@@ -361,7 +361,7 @@ pub fn prepare(ctx: &Ctx, mut job: Job, mode: Mode) -> Result<Prepared> {
     job.watch = !matches!(mode, Mode::Once);
     let dir = job.project.dir.clone();
     let args = job.hook_args();
-    ctx.hooked("prepare", &dir, args, move || {
+    ctx.hooked("prepare", Some(&dir), args, move || {
         ensure_app_resources(ctx, &job.project.dir)?;
         platforms::add_if_needed(ctx, &mut job)?;
         bundler::check_runtime(&job)?;
@@ -382,7 +382,7 @@ pub fn prepare(ctx: &Ctx, mut job: Job, mode: Mode) -> Result<Prepared> {
             Mode::Watched => (None, false, changes::check(&job)?.0),
             Mode::Watch(events) => {
                 let (watching, changed, changes) =
-                    ctx.hooked("watch", &job.project.dir, job.hook_args(), || {
+                    ctx.hooked("watch", Some(&job.project.dir), job.hook_args(), || {
                         start_watching(ctx, &job, events)
                     })?;
                 (Some(watching), changed, changes)

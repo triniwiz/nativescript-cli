@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::argv::{self, Argv};
 use crate::commands::{self, Params, Spec};
 use crate::ctx::{Ctx, registry};
-use crate::errors::{CliError, EXIT_FAILURE, fail, fail_with_help};
+use crate::errors::{CliError, EXIT_FAILURE, EXIT_NOT_STARTED, fail, fail_with_help};
 use crate::net;
 use crate::packages::semver;
 use crate::registry::{Route, display_name};
@@ -77,17 +77,6 @@ fn can_execute(spec: &Spec, ctx: &Ctx) -> Result<bool> {
     }
 }
 
-fn execute(spec: &Spec, ctx: &Ctx) -> Result<()> {
-    if spec.hooks {
-        ctx.before(&ctx.command, None, Value::Null)?;
-    }
-    (spec.run)(ctx)?;
-    if spec.hooks {
-        ctx.after(&ctx.command, None, Value::Null)?;
-    }
-    Ok(())
-}
-
 fn refusal(ctx: &Ctx) -> String {
     let words: Vec<&str> = std::iter::once(ctx.command.as_str())
         .chain(ctx.args.iter().map(String::as_str))
@@ -106,7 +95,7 @@ pub fn run_nested(ctx: &Ctx) -> Result<()> {
     if !can_execute(&spec, ctx)? {
         return Err(refused(ctx));
     }
-    execute(&spec, ctx)
+    (spec.run)(ctx)
 }
 
 pub fn report(error: &anyhow::Error, command: &str) -> i32 {
@@ -140,7 +129,7 @@ pub fn run_command(ctx: &Ctx) -> i32 {
         Ok(false) => return report(&refused(ctx), &ctx.command),
         Err(error) => return report(&error, &ctx.command),
     }
-    match execute(&spec, ctx) {
+    match (spec.run)(ctx) {
         Ok(()) => 0,
         Err(error) => report(&error, &ctx.command),
     }
@@ -248,6 +237,23 @@ pub fn main(args: Vec<String>) -> i32 {
     code
 }
 
+/// Lets `resolveCommand` hooks see, and replace, what is about to run.
+fn resolve(options: Argv, name: String, words: Vec<String>) -> Result<(String, Vec<String>)> {
+    let args = json!({
+        "commandName": name,
+        "commandArguments": words,
+        "argv": std::env::args().collect::<Vec<_>>(),
+    });
+    let ctx = Ctx::new(options, &name, words);
+    let outcome = ctx.before("resolveCommand", None, args.clone())?;
+    ctx.after("resolveCommand", None, args)?;
+    let resolved = outcome.result.unwrap_or(outcome.args);
+    Ok((
+        resolved["commandName"].as_str().map_or(name, Into::into),
+        serde_json::from_value(resolved["commandArguments"].clone()).unwrap_or(ctx.args),
+    ))
+}
+
 fn execute_line(mut args: Vec<String>) -> i32 {
     args.retain(|a| a != "--no-local-cli");
     if let [option, file] = &args[..]
@@ -302,6 +308,13 @@ fn execute_line(mut args: Vec<String>) -> i32 {
         };
     }
 
+    let (name, words) = match resolve(options, name, words) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            report(&error, "");
+            return EXIT_NOT_STARTED;
+        }
+    };
     let (command, arguments) = match registry().route(&name, &words) {
         Route::Command { name, args } => (name, args),
         Route::Group { name } => {
@@ -355,6 +368,19 @@ mod tests {
         }
         assert!(options("run --release --hmr").is_err());
         assert!(!options("run --justlaunch").unwrap().flag("watch"));
+    }
+
+    #[test]
+    fn hooks_can_replace_the_command_that_runs() {
+        let (_dir, project) = crate::project::tests::sample(
+            json!({"dependencies": {"@nativescript/core": "9.0.0"}}),
+            "export default { id: 'a.b', appPath: 'app' }",
+        );
+        let hook = "module.exports = (hookArgs) => { hookArgs.commandArguments.push('id'); }";
+        crate::fsx::write(&project.dir.join("hooks/before-resolveCommand.js"), hook).unwrap();
+        let options = options(&format!("config get --path {}", project.dir.display())).unwrap();
+        let (name, words) = resolve(options, "config".into(), vec!["get".into()]).unwrap();
+        assert_eq!((name.as_str(), words), ("config", vec!["get".to_string(), "id".into()]));
     }
 
     #[test]

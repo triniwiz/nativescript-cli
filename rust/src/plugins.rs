@@ -318,14 +318,7 @@ pub fn add(ctx: &Ctx, project: &Project, spec: &str) -> Result<()> {
         flags.push("--ignore-scripts");
     }
     let manager = ctx.packages();
-    let name = ctx
-        .hooked(
-            "install",
-            &project.dir,
-            json!({"packageName": spec, "pathToSave": project.dir, "config": {"save": true}}),
-            || manager.install_package(&spec, &project.dir, &flags),
-        )?
-        .name;
+    let name = manager.install_package(&spec, &project.dir, &flags)?.name;
     let package = fsx::resolve_package(&name, &project.dir)
         .and_then(|dir| fsx::try_json(&dir.join("package.json")))
         .unwrap_or(Value::Null);

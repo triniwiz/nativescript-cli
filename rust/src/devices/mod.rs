@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::ctx::Ctx;
 use crate::errors::fail;
-use crate::native::{Event, Platform};
+use crate::native::{Event, Job, Platform};
 use crate::ui;
 
 const NONE_FOUND: &str = "Cannot find connected devices. Reconnect any connected devices, verify that your system recognizes them, and run this command again.";
@@ -182,6 +182,16 @@ impl Device {
 
     pub fn is_mac(&self) -> bool {
         self.info.image.as_deref() == Some(mac::ALIAS)
+    }
+
+    pub fn install(&self, ctx: &Ctx, package: &Path, app: &str, job: Option<&Job>) -> Result<()> {
+        let mut args = json!({ "packageFilePath": package });
+        if self.platform() == Platform::Android {
+            args["appIdentifier"] = app.into();
+            args["buildData"] = job.map(Job::data).into();
+        }
+        let dir = job.map(|job| job.project.dir.as_path());
+        ctx.hooked("install", dir, args, || self.host.install(ctx, package, app))
     }
 
     pub fn only_wifi(&self) -> bool {

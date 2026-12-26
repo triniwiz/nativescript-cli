@@ -123,12 +123,12 @@ fn run_native_build(ctx: &Ctx, job: &Job) -> Result<()> {
     args["projectRoot"] = json!(job.root);
     args["buildData"] = job.data();
     match job.platform {
-        Platform::Android => ctx.hooked("buildAndroid", &job.project.dir, args, || {
+        Platform::Android => ctx.hooked("buildAndroid", Some(&job.project.dir), args, || {
             android::gradle::build(ctx, job)?;
             let files = hashes(&fsx::files(&job.bundle_dir()));
             fsx::write_json(&output_dir(job).join(".nshashes"), &files.into())
         }),
-        _ => ctx.hooked("buildIOS", &job.project.dir, args, || ios::project::build(ctx, job)),
+        _ => ctx.hooked("buildIOS", Some(&job.project.dir), args, || ios::project::build(ctx, job)),
     }
 }
 

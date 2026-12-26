@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::argv::OptionTable;
 use crate::ctx::{Ctx, extend_registry, registry};
-use crate::devices::{Device, Devices, Launch, Search};
+use crate::devices::{Devices, Launch, Search};
 use crate::dispatch;
 use crate::errors::{CliError, EXIT_FAILURE, fail, fail_with_code};
 use crate::native::Platform;
@@ -310,13 +310,6 @@ impl Call {
                 }
                 Ok(json!({ "values": ctx.options.to_json(), "explicit": ctx.options.explicit() }))
             }
-            "hooks" => {
-                match self.text("point") {
-                    Some("before") => ctx.before(&ctx.command, None, Value::Null).map(drop),
-                    _ => ctx.after(&ctx.command, None, Value::Null),
-                }?;
-                Ok(Value::Null)
-            }
             "command" => match dispatch::run_command(&ctx) {
                 0 => Ok(Value::Null),
                 code => Err(fail_with_code("", code)),
@@ -370,13 +363,14 @@ impl Call {
 
     fn on_device(&self, ctx: &Ctx) -> Result<Value> {
         let id = self.text("device").unwrap_or_default();
-        let Device { host, .. } = Devices::attached(ctx, self.platform()?, id)?;
+        let device = Devices::attached(ctx, self.platform()?, id)?;
+        let host = &device.host;
         let app = self.text("app").unwrap_or_default();
         let project = self.text("project");
         match self.text("action") {
             Some("apps") => return Ok(host.apps()?.into()),
             Some("install") => {
-                host.install(ctx, Path::new(self.text("package").unwrap_or_default()), app)
+                device.install(ctx, Path::new(self.text("package").unwrap_or_default()), app, None)
             }
             Some("uninstall") => host.uninstall(app),
             Some("start") => host.start(&Launch {

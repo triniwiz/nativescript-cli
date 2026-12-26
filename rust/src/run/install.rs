@@ -55,7 +55,7 @@ pub fn install(ctx: &Ctx, job: &Job, device: &Device, package: Option<&Path>) ->
     if job.clean && device.host.apps()?.contains(&app) {
         device.host.uninstall(&app)?;
     }
-    device.host.install(ctx, &package, &app)?;
+    device.install(ctx, &package, &app, Some(job))?;
     let output = output_dir(job);
     if job.platform == Platform::Android {
         let hashes = fsx::try_json(&output.join(".nshashes"));

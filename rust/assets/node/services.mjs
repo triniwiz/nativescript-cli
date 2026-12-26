@@ -5,38 +5,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { format } from "node:util";
 
-const [requestFile, resultFile] = process.argv.slice(1);
-const request = JSON.parse(fs.readFileSync(requestFile, "utf8"));
-const { projectDir, version } = request;
 const levels = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL", "OFF"];
-const paint = (codes, text) => (request.colors ? `\x1b[${codes}m${text}\x1b[0m` : text);
-
-const log = (level, stream, codes) => (...args) => {
-	if (levels.indexOf(level) < levels.indexOf(request.logLevel)) return;
-	const text = format(...args);
-	stream.write(`${codes ? paint(codes, text) : text}\n`);
-};
-const $logger = {
-	getLevel: () => request.logLevel,
-	trace: log("TRACE", process.stdout, "90"),
-	debug: log("DEBUG", process.stdout),
-	info: log("INFO", process.stdout),
-	out: log("INFO", process.stdout),
-	write: (...args) => process.stdout.write(format(...args)),
-	printMarkdown: (...args) =>
-		$logger.info(
-			"%s\n",
-			format(...args)
-				.replace(/`([^`]+)`/g, (_, code) => paint("33", code))
-				.replace(/(\*\*|__)(.+?)\1/g, (_, mark, strong) => paint("32;1", strong)),
-		),
-	warn: log("WARN", process.stdout, "33"),
-	warnWithLabel: log("WARN", process.stdout, "33"),
-	error: log("ERROR", process.stderr, "31;1"),
-	fatal: log("FATAL", process.stderr, "31;1"),
-	isVerbose: () => ["TRACE", "DEBUG"].includes(request.logLevel),
-	prepare: (value) => JSON.stringify(value),
-};
 
 function projectDataFrom(json) {
 	const { $appRelative, $resourcesRelative, $buildRelative, ...data } = json;
@@ -61,10 +30,8 @@ function projectDataFrom(json) {
 	return data;
 }
 
-const $projectData = request.projectData && projectDataFrom(request.projectData);
 const at = (object, key) =>
 	String(key).split(/[.[\]]+/).filter(Boolean).reduce((value, part) => value?.[part], object);
-const getProjectData = () => $projectData;
 const writeJson = (file, data, space = "\t") => fs.writeFileSync(file, JSON.stringify(data, null, space));
 const $fs = {
 	...fs,
@@ -120,46 +87,6 @@ const $childProcess = {
 		}),
 };
 const same = (name) => (value) => `${value ?? ""}`.toLowerCase() === name;
-const services = {
-	logger: $logger,
-	fs: $fs,
-	childProcess: $childProcess,
-	projectData: $projectData,
-	projectDataService: {
-		getProjectData,
-		getNSValue: (dir, key) => $fs.readJson(path.join(dir, "package.json")).nativescript?.[key],
-	},
-	projectConfigService: {
-		getValue: (key, fallback) => at($projectData?.nsConfig, key) ?? fallback,
-		readConfig: () => $projectData?.nsConfig,
-	},
-	projectHelper: { projectDir },
-	errors: { fail, failWithHelp: fail, failWithoutHelp: fail },
-	options: request.options,
-	staticConfig: { version, CLIENT_NAME: "ns", PROJECT_FILE_NAME: "package.json" },
-	hostInfo: {
-		isWindows: process.platform === "win32",
-		isDarwin: process.platform === "darwin",
-		isLinux: process.platform === "linux",
-	},
-	devicePlatformsConstants: {
-		iOS: "iOS",
-		Android: "Android",
-		visionOS: "visionOS",
-		tvOS: "tvOS",
-		isiOS: same("ios"),
-		isAndroid: same("android"),
-	},
-	mobileHelper: {
-		isAndroidPlatform: same("android"),
-		isiOSPlatform: same("ios"),
-		isApplePlatform: (value) => ["ios", "visionos", "tvos"].includes(`${value}`.toLowerCase()),
-		platformNames: ["Android", "iOS", "visionOS", "tvOS"],
-	},
-	testExecutionService: { platform: undefined },
-	packageManager: { getPackageManagerName: async () => request.packageManager },
-	injector: null,
-};
 const bare = (name) => name.replace(/^\$/, "");
 function parameters(fn) {
 	const source = fn.toString().replace(/((\/\/.*$)|(\/\*[\s\S]*?\*\/))/gm, "");
@@ -168,4 +95,79 @@ function parameters(fn) {
 		source.match(/^(?:async\s+)?([\w$]+)\s*=>/)?.[1] ??
 		"";
 	return list.split(",").map((name) => name.trim()).filter(Boolean);
+}
+
+/** What the CLI offers to the JavaScript it runs, for one request. */
+function createServices(request) {
+	const { projectDir, version } = request;
+	const paint = (codes, text) => (request.colors ? `\x1b[${codes}m${text}\x1b[0m` : text);
+	const log = (level, stream, codes) => (...args) => {
+		if (levels.indexOf(level) < levels.indexOf(request.logLevel)) return;
+		const text = format(...args);
+		stream.write(`${codes ? paint(codes, text) : text}\n`);
+	};
+	const $logger = {
+		getLevel: () => request.logLevel,
+		trace: log("TRACE", process.stdout, "90"),
+		debug: log("DEBUG", process.stdout),
+		info: log("INFO", process.stdout),
+		out: log("INFO", process.stdout),
+		write: (...args) => process.stdout.write(format(...args)),
+		printMarkdown: (...args) =>
+			$logger.info(
+				"%s\n",
+				format(...args)
+					.replace(/`([^`]+)`/g, (_, code) => paint("33", code))
+					.replace(/(\*\*|__)(.+?)\1/g, (_, mark, strong) => paint("32;1", strong)),
+			),
+		warn: log("WARN", process.stdout, "33"),
+		warnWithLabel: log("WARN", process.stdout, "33"),
+		error: log("ERROR", process.stderr, "31;1"),
+		fatal: log("FATAL", process.stderr, "31;1"),
+		isVerbose: () => ["TRACE", "DEBUG"].includes(request.logLevel),
+		prepare: (value) => JSON.stringify(value),
+	};
+	const $projectData = request.projectData && projectDataFrom(request.projectData);
+	const getProjectData = () => $projectData;
+	const services = {
+		logger: $logger,
+		fs: $fs,
+		childProcess: $childProcess,
+		projectData: $projectData,
+		projectDataService: {
+			getProjectData,
+			getNSValue: (dir, key) => $fs.readJson(path.join(dir, "package.json")).nativescript?.[key],
+		},
+		projectConfigService: {
+			getValue: (key, fallback) => at($projectData?.nsConfig, key) ?? fallback,
+			readConfig: () => $projectData?.nsConfig,
+		},
+		projectHelper: { projectDir },
+		errors: { fail, failWithHelp: fail, failWithoutHelp: fail },
+		options: request.options,
+		staticConfig: { version, CLIENT_NAME: "ns", PROJECT_FILE_NAME: "package.json" },
+		hostInfo: {
+			isWindows: process.platform === "win32",
+			isDarwin: process.platform === "darwin",
+			isLinux: process.platform === "linux",
+		},
+		devicePlatformsConstants: {
+			iOS: "iOS",
+			Android: "Android",
+			visionOS: "visionOS",
+			tvOS: "tvOS",
+			isiOS: same("ios"),
+			isAndroid: same("android"),
+		},
+		mobileHelper: {
+			isAndroidPlatform: same("android"),
+			isiOSPlatform: same("ios"),
+			isApplePlatform: (value) => ["ios", "visionos", "tvos"].includes(`${value}`.toLowerCase()),
+			platformNames: ["Android", "iOS", "visionOS", "tvOS"],
+		},
+		testExecutionService: { platform: undefined },
+		packageManager: { getPackageManagerName: async () => request.packageManager },
+		injector: null,
+	};
+	return { paint, $logger, $projectData, services };
 }

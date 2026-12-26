@@ -11,6 +11,7 @@ use crate::ctx::Ctx;
 use crate::errors::fail;
 use crate::fsx;
 use crate::ios::xcode;
+use crate::native::Platform;
 use crate::packages::semver;
 use crate::proc::{exists, run};
 use crate::project::Project;
@@ -297,6 +298,13 @@ impl Cache {
 
 /// Fails, after saying what is wrong, when this machine cannot build for the platform.
 pub fn require(ctx: &Ctx, project: Option<&Project>, platform: Option<&str>) -> Result<()> {
+    let dir = project.map(|p| p.dir.as_path());
+    let shown = platform.and_then(Platform::parse).map(Platform::title);
+    let args = json!({ "input": { "platform": shown, "projectDir": dir } });
+    ctx.hooked("checkEnvironment", dir, args, || check(ctx, project, platform))
+}
+
+fn check(ctx: &Ctx, project: Option<&Project>, platform: Option<&str>) -> Result<()> {
     let skip = std::env::var_os("NS_SKIP_ENV_CHECK").is_some_and(|v| !v.is_empty());
     let cache = Cache::new(ctx, project, platform);
     if skip || cache.passed() {
@@ -431,8 +439,7 @@ pub fn run_setup_script() -> Result<()> {
 }
 
 /// Everything that has to hold before the project is prepared or built for a platform.
-pub fn require_for(ctx: &Ctx, project: &Project, platform: crate::native::Platform) -> Result<()> {
-    use crate::native::Platform;
+pub fn require_for(ctx: &Ctx, project: &Project, platform: Platform) -> Result<()> {
     if platform == Platform::Android {
         crate::android::project::validate_names(project)?;
         require(ctx, Some(project), Some("android"))?;

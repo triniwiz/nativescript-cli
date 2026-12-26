@@ -1,3 +1,6 @@
+const [requestFile, resultFile] = process.argv.slice(1);
+const request = JSON.parse(fs.readFileSync(requestFile, "utf8"));
+const { paint, $logger, $projectData, services } = createServices(request);
 const { extensions, command, args, cli, commandLine, projectError } = request;
 const outcome = {};
 const report = (error) => {
@@ -425,11 +428,10 @@ function commandFrom(definition) {
 		const absent = Object.keys(schema).filter((name) => schema[name].required && context.options[name] === undefined);
 		if (absent.length) fail(absent.map((name) => `The option '--${kebab(name)}' is required.`).join("\n"));
 	};
-	const { allowUnknownOptions, enableHooks } = definition;
+	const { allowUnknownOptions } = definition;
 	return {
 		dashedOptions: schema,
 		allowUnknownOptions,
-		enableHooks,
 		async canExecute(given) {
 			const { context, setup } = await begin(given);
 			await check(context);
@@ -524,11 +526,8 @@ async function runCommandLine() {
 	if (target.isDisabled) $errors.fail("This command is not applicable to your environment.");
 	outcome.refused = !(await (target.canExecute ? target.canExecute(args) : checkArguments(target)));
 	if (outcome.refused) return;
-	const hooked = target.enableHooks !== false;
-	if (hooked) ask("hooks", { point: "before" });
 	await target.execute(args);
 	await target.postCommandAction?.(args);
-	if (hooked) ask("hooks", { point: "after" });
 }
 
 try {

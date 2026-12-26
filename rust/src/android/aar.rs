@@ -359,7 +359,7 @@ impl Aar {
             },
         });
         let hooks_dir = project.map_or_else(|| ctx.base_dir(), |p| p.dir.clone());
-        ctx.hooked("buildAndroidPlugin", &hooks_dir, settings, || build.run())
+        ctx.hooked("buildAndroidPlugin", Some(&hooks_dir), settings, || build.run())
     }
 
     /// Returns whether there was anything to build.

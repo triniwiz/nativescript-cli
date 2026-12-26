@@ -39,7 +39,6 @@ pub enum Params {
 #[derive(Clone, Copy)]
 pub struct Spec {
     pub params: Params,
-    pub hooks: bool,
     pub project: bool,
     pub can: Option<fn(&Ctx) -> Result<bool>>,
     pub run: fn(&Ctx) -> Result<()>,
@@ -49,7 +48,6 @@ impl Spec {
     const fn new(params: Params, run: fn(&Ctx) -> Result<()>) -> Self {
         Self {
             params,
-            hooks: true,
             project: false,
             can: None,
             run,
@@ -58,11 +56,6 @@ impl Spec {
 
     const fn in_project(mut self) -> Self {
         self.project = true;
-        self
-    }
-
-    const fn without_hooks(mut self) -> Self {
-        self.hooks = false;
         self
     }
 
@@ -98,7 +91,7 @@ pub fn find(name: &str) -> Option<Spec> {
         "config|get" => spec(Any, config::get).when(config::can_get),
         "config|set" => spec(Any, config::set).when(config::can_set),
         "clean" => spec(None, clean::run),
-        "create" => spec(UpTo(1), create::run).without_hooks(),
+        "create" => spec(UpTo(1), create::run),
         "generate" => spec(Any, |_| {
             crate::ui::info("If you have ideas for this command, please discuss at https://nativescript.org/discord");
             Ok(())
@@ -145,7 +138,7 @@ pub fn find(name: &str) -> Option<Spec> {
         "deploy" => spec(UpTo(1), run::deploy).in_project().when(run::can_deploy),
         "start" => spec(Any, start::start),
         "embed" => spec(UpTo(3), build::embed).in_project().when(build::can_embed),
-        "install" => spec(UpTo(1), build::install).in_project().without_hooks(),
+        "install" => spec(UpTo(1), build::install).in_project(),
         "plugin|build" => spec(Any, plugin::build).when(plugin::can_build),
         "test|ios" | "test|android" | "test|vision" | "test|visionos" | "test|tvos" => {
             spec(Any, test::test).in_project().when(test::can_test)

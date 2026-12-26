@@ -1,6 +1,8 @@
 use std::fmt;
 
 pub const EXIT_FAILURE: i32 = 127;
+/// Something failed before the command could start.
+pub const EXIT_NOT_STARTED: i32 = 120;
 pub const KARMA_FAILED: i32 = 130;
 pub const NEEDS_TEST_INIT: i32 = 133;
 pub const DEVICES_GONE: i32 = 134;

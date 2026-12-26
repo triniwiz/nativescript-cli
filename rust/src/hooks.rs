@@ -1,6 +1,9 @@
-use std::path::{Path, PathBuf};
+mod host;
 
-use anyhow::Result;
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
+
+use anyhow::{Context, Result};
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{AssignmentOperator, AssignmentTarget, Expression, Statement};
 use oxc::parser::Parser;
@@ -8,6 +11,7 @@ use oxc::span::SourceType;
 use regex::Regex;
 use serde_json::{Value, json};
 
+use crate::cleanup;
 use crate::config::{self, Js};
 use crate::ctx::Ctx;
 use crate::errors::fail;
@@ -87,6 +91,15 @@ fn interpreter(source: &str) -> Option<String> {
     })
 }
 
+/// Hooks end the CLI when they call `process.exit()`.
+fn exit_code(status: ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    if std::os::unix::process::ExitStatusExt::signal(&status) == Some(libc::SIGINT) {
+        return Some(130);
+    }
+    status.code()
+}
+
 struct Call<'a> {
     ctx: &'a Ctx,
     project_dir: &'a Path,
@@ -97,39 +110,29 @@ struct Call<'a> {
 
 impl Call<'_> {
     fn in_node(&self, hook: &Path, args: &Value) -> Result<Outcome> {
-        let dir = tempfile::tempdir()?;
-        let (request, result) = (dir.path().join("request"), dir.path().join("result"));
         let project = self.ctx.project_at(self.project_dir).ok();
-        fsx::write(
-            &request,
-            json!({
-                "hook": hook,
-                "hookName": self.name,
-                "hookArgs": args,
-                "projectDir": self.project_dir,
-                "projectData": project.map(|p| p.to_json()),
-                "consumesMiddlewares": self.middlewares,
-                "original": self.original,
-                "options": self.ctx.options.to_json(),
-                "version": self.ctx.version(),
-                "colors": ui::colors(),
-                "logLevel": ui::level_name(),
-                "packageManager": self.ctx.packages().name(),
-            })
-            .to_string(),
-        )?;
-        let status = run("node")
-            .args(["--no-warnings", "--input-type=module", "-e"])
-            .arg(concat!(include_str!("../assets/node/services.mjs"), include_str!("../assets/node/hook.mjs")))
-            .arg(&request)
-            .arg(&result)
-            .cwd(self.project_dir)
-            .status()?;
-        let Some(outcome) = fsx::try_json(&result) else {
-            return Err(fail(format!(
-                "Failed to execute hook: {}. Node.js exited with code {status}.",
-                hook.display()
-            )));
+        let failed = || format!("Failed to execute hook: {}", hook.display());
+        let answer = host::run(json!({
+            "hook": hook,
+            "hookName": self.name,
+            "hookArgs": args,
+            "projectDir": self.project_dir,
+            "projectData": project.map(|p| p.to_json()),
+            "consumesMiddlewares": self.middlewares,
+            "original": self.original,
+            "options": self.ctx.options.to_json(),
+            "version": self.ctx.version(),
+            "colors": ui::colors(),
+            "logLevel": ui::level_name(),
+            "packageManager": self.ctx.packages().name(),
+        }))
+        .with_context(failed)?;
+        let outcome = match answer {
+            Ok(outcome) => outcome,
+            Err(status) => match exit_code(status) {
+                Some(code) => cleanup::exit(code),
+                None => return Err(fail(failed())),
+            },
         };
         if let Some(error) = outcome["error"].as_str() {
             return Err(fail(error));
@@ -252,13 +255,13 @@ impl Ctx {
     pub fn hooked<T>(
         &self,
         point: &str,
-        dir: &Path,
+        dir: Option<&Path>,
         args: Value,
         action: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        self.before(point, Some(dir), args.clone())?;
+        self.before(point, dir, args.clone())?;
         let value = action()?;
-        self.after(point, Some(dir), args)?;
+        self.after(point, dir, args)?;
         Ok(value)
     }
 
